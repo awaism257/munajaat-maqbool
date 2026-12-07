@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'munajaat-maqbool-v59';
+const CACHE_VERSION = 'munajaat-maqbool-v60';
 const PRECACHE = [
   './',
   'index.html',
@@ -21,6 +21,10 @@ const PRECACHE = [
   'assets/books/book-garden-vol3.jpg',
   'assets/books/book-garden-vol4.jpg',
   'assets/books/book-signs-of-the-hour.jpg',
+  'assets/books/book-noble-prophet.jpg',
+  'assets/books/book-noble-companions.jpg',
+  'assets/books/book-manners.jpg',
+  'assets/books/book-softening-of-hearts.jpg',
   'assets/books/book-shield-vol1.jpg',
   'assets/books/book-seerah-colouring.jpg',
   'assets/books/book-prophets-colouring.jpg',
