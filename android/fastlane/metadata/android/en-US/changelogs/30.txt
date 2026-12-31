@@ -1,0 +1,1 @@
+v1.4.0: Added playback controls to the notification and lock screen, with previous and next dua. Recitation now keeps playing with the screen off. Duas start more accurately when tapped, and the missing recitation of Thursday dua 4 has been added. Corrected the recitation credit. Fixed a possible crash on opening on some phones running Android 7 or 8.

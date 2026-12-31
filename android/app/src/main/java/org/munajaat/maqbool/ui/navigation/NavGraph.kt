@@ -1,6 +1,9 @@
 package org.munajaat.maqbool.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -30,6 +33,16 @@ fun AppNavGraph(
     viewModel: AppViewModel,
     navController: NavHostController = rememberNavController()
 ) {
+    val openRequest by viewModel.openRequest.collectAsState()
+    LaunchedEffect(openRequest) {
+        val (dayId, item) = openRequest ?: return@LaunchedEffect
+        val current = navController.currentBackStackEntry
+        val alreadyOpen = current?.destination?.route == Routes.READER &&
+            current.arguments?.getString("dayId") == dayId
+        if (!alreadyOpen) navController.navigate(Routes.reader(dayId, item))
+        viewModel.clearOpenRequest()
+    }
+
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
             HomeScreen(

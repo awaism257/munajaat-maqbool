@@ -123,7 +123,7 @@ fun CreditsScreen(
                 Column(modifier = Modifier.padding(20.dp)) {
                     AboutHeading("AUDIO RECITATION")
                     Text(
-                        "Qari (Islah-ul-Muslimeen) — Slow & Meditative Munajaat-e-Maqbool recitation (islahulmuslimeen.org)",
+                        "Islah-ul-Muslmeen (YouTube) — slow recitation of Munajaat-e-Maqbool. Thursday dua 4 comes from the channel's faster recitation.",
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.padding(top = 14.dp)
                     )

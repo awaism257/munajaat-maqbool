@@ -16,7 +16,7 @@ The English text is a fresh, independent translation made from the Arabic source
 - Adjustable Arabic and English text sizes
 - Optional English display toggle
 - System, light, and dark themes
-- Fully offline: no ads, analytics, account, tracking, or network permission
+- No ads, analytics, account or tracking. All text works offline; the internet is used only to stream the optional audio recitation
 
 ## Technology
 
@@ -25,7 +25,7 @@ The English text is a fresh, independent translation made from the Arabic source
 - Navigation Compose
 - DataStore Preferences
 - kotlinx.serialization
-- minSdk 24, targetSdk 34
+- minSdk 24, targetSdk 37
 
 ## Project layout
 

@@ -1,10 +1,14 @@
 package org.munajaat.maqbool
 
 import android.app.Application
-import android.media.AudioAttributes
-import android.media.MediaPlayer
+import android.content.ComponentName
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,8 +16,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.munajaat.maqbool.audio.AudioService
+import org.munajaat.maqbool.audio.DuaTimeline
 import org.munajaat.maqbool.data.Content
 import org.munajaat.maqbool.data.ContentRepository
+import org.munajaat.maqbool.data.Day
 import org.munajaat.maqbool.data.PrefsRepository
 import org.munajaat.maqbool.data.ThemePreference
 import org.munajaat.maqbool.data.UserPrefs
@@ -159,249 +166,122 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setArabicLineSpacing(scale) }
 
     /* ================= Audio Player ================= */
-    private var mediaPlayer: MediaPlayer? = null
+    // Playback itself lives in AudioService, so it carries on in the background.
+    private var controller: MediaController? = null
     private var trackerJob: Job? = null
     private val _audioState = MutableStateFlow(AudioPlaybackState())
     val audioState: StateFlow<AudioPlaybackState> = _audioState
 
-    private fun findActiveDua(dayId: String, posMs: Int): Int? {
-        val ready = _contentState.value as? ContentState.Ready ?: return null
-        val day = ready.content.days.find { it.id == dayId } ?: return null
-        val posSec = posMs / 1000.0
-        val items = day.items
-        for (i in items.indices) {
-            val it = items[i]
-            val nextIt = if (i + 1 < items.size) items[i + 1] else null
-            val s = it.audio_start
-            val e = if (it.audio_end > 0.0) it.audio_end else null
+    private val _openRequest = MutableStateFlow<Pair<String, Int>?>(null)
+    /** Day and dua to open, after a tap on the media notification. */
+    val openRequest: StateFlow<Pair<String, Int>?> = _openRequest
 
-            val matches = if (nextIt != null) {
-                posSec >= s && posSec < nextIt.audio_start
-            } else {
-                posSec >= s && (e == null || posSec < e)
-            }
-            if (matches) return it.n
-        }
-        if (items.isNotEmpty()) {
-            return if (posSec < items.first().audio_start) {
-                items.first().n
-            } else {
-                items.last().n
-            }
-        }
-        return null
+    fun requestOpen(dayId: String, itemN: Int) { _openRequest.value = dayId to itemN }
+    fun clearOpenRequest() { _openRequest.value = null }
+
+    private val controllerFuture = MediaController.Builder(
+        application,
+        SessionToken(application, ComponentName(application, AudioService::class.java))
+    ).buildAsync()
+
+    init {
+        controllerFuture.addListener({
+            val mc = runCatching { controllerFuture.get() }.getOrNull() ?: return@addListener
+            controller = mc
+            mc.addListener(object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) = refreshAudioState()
+            })
+            refreshAudioState()
+        }, ContextCompat.getMainExecutor(application))
+        // The dua marks come from the content, which may load after the player connects.
+        viewModelScope.launch { _contentState.collect { refreshAudioState() } }
     }
 
+    private fun dayOf(dayId: String): Day? =
+        (_contentState.value as? ContentState.Ready)?.content?.days?.find { it.id == dayId }
+
+    private fun refreshAudioState() {
+        val mc = controller ?: return
+        val dayId = mc.currentMediaItem?.mediaId
+        val state = mc.playbackState
+        if (dayId.isNullOrEmpty() || state == Player.STATE_IDLE) {
+            trackerJob?.cancel()
+            _audioState.value = AudioPlaybackState()
+            return
+        }
+        val ended = state == Player.STATE_ENDED
+        val position = if (ended) 0L else mc.currentPosition
+        _audioState.value = AudioPlaybackState(
+            dayId = dayId,
+            activeDuaN = if (ended) null else dayOf(dayId)?.let { DuaTimeline.itemAt(it, position)?.n },
+            singleDuaN = AudioService.singleDua.value,
+            isPlaying = mc.isPlaying,
+            isBuffering = state == Player.STATE_BUFFERING && mc.playWhenReady,
+            currentPositionMs = position.toInt(),
+            durationMs = mc.duration.coerceAtLeast(0L).toInt()
+        )
+        if (!mc.isPlaying) {
+            trackerJob?.cancel()
+        } else if (trackerJob?.isActive != true) {
+            trackerJob = viewModelScope.launch {
+                while (true) {
+                    delay(400)
+                    refreshAudioState()
+                }
+            }
+        }
+    }
+
+    /** True when [dayId] is loaded and can simply be paused, resumed or moved within. */
+    private fun MediaController.hasLoaded(dayId: String) =
+        currentMediaItem?.mediaId == dayId && playbackState != Player.STATE_IDLE
+
+    private fun MediaController.isActive() =
+        isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING)
+
+    private fun MediaController.start(dayId: String, positionMs: Long) {
+        if (hasLoaded(dayId)) {
+            seekTo(0, positionMs)
+        } else {
+            setMediaItem(MediaItem.Builder().setMediaId(dayId).build(), positionMs)
+            prepare()
+        }
+        play()
+    }
+
+    /** Plays one dua and stops at its end, or pauses it. */
     fun playDua(dayId: String, itemN: Int, audioStart: Double) {
-        val current = _audioState.value
-        val seekMs = (audioStart * 1000).toInt()
-        val mp = mediaPlayer
-        if (current.dayId == dayId && mp != null) {
-            if (current.activeDuaN == itemN) {
-                val isPlaying = mp.isPlaying
-                if (isPlaying || current.isPlaying) {
-                    try { mp.pause() } catch (_: Exception) {}
-                    _audioState.value = current.copy(isPlaying = false)
-                } else {
-                    try {
-                        mp.start()
-                        _audioState.value = current.copy(isPlaying = true, singleDuaN = itemN)
-                        startPositionTracker()
-                    } catch (_: Exception) {}
-                }
-            } else {
-                try {
-                    mp.seekTo(seekMs)
-                    if (!mp.isPlaying) {
-                        mp.start()
-                    }
-                    _audioState.value = current.copy(
-                        isPlaying = true,
-                        activeDuaN = itemN,
-                        singleDuaN = itemN,
-                        currentPositionMs = seekMs
-                    )
-                    startPositionTracker()
-                } catch (_: Exception) {}
-            }
-        } else {
-            stopAndReleasePlayer()
-            _audioState.value = AudioPlaybackState(dayId = dayId, activeDuaN = itemN, singleDuaN = itemN, isBuffering = true, currentPositionMs = seekMs)
-            try {
-                val player = MediaPlayer()
-                mediaPlayer = player
-                player.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .build()
-                )
-                val url = "https://audio.munajaat.app/islah_slow/$dayId.mp3"
-                player.setDataSource(url)
-                player.setOnPreparedListener { p ->
-                    if (mediaPlayer == p) {
-                        try {
-                            if (seekMs > 0) {
-                                p.seekTo(seekMs)
-                            }
-                            p.start()
-                            _audioState.value = AudioPlaybackState(
-                                dayId = dayId,
-                                activeDuaN = itemN,
-                                singleDuaN = itemN,
-                                isPlaying = true,
-                                isBuffering = false,
-                                currentPositionMs = seekMs,
-                                durationMs = p.duration
-                            )
-                            startPositionTracker()
-                        } catch (_: Exception) {
-                            _audioState.value = AudioPlaybackState()
-                        }
-                    }
-                }
-                player.setOnCompletionListener {
-                    _audioState.value = AudioPlaybackState(dayId = dayId, isPlaying = false, currentPositionMs = 0, durationMs = player.duration)
-                }
-                player.setOnErrorListener { _, _, _ ->
-                    _audioState.value = AudioPlaybackState()
-                    true
-                }
-                player.prepareAsync()
-            } catch (e: Exception) {
-                _audioState.value = AudioPlaybackState()
-            }
+        val mc = controller ?: return
+        val startMs = (audioStart * 1000).toLong()
+        val isCurrent = mc.hasLoaded(dayId) && _audioState.value.activeDuaN == itemN
+        if (isCurrent && mc.isActive()) {
+            mc.pause()
+            return
         }
+        AudioService.singleDua.value = itemN
+        val endMs = dayOf(dayId)?.items?.find { it.n == itemN }?.let(DuaTimeline::endMs) ?: 0L
+        val finished = endMs > 0 && mc.currentPosition >= endMs - 500
+        if (isCurrent && !finished) mc.play() else mc.start(dayId, startMs)
     }
 
+    /** Plays the whole day, or pauses it. */
     fun toggleAudio(dayId: String) {
-        val current = _audioState.value
-        val mp = mediaPlayer
-        if (current.dayId == dayId && mp != null) {
-            val isPlaying = mp.isPlaying
-            if (isPlaying || current.isPlaying) {
-                try { mp.pause() } catch (_: Exception) {}
-                _audioState.value = current.copy(isPlaying = false)
-            } else {
-                try {
-                    mp.start()
-                    _audioState.value = current.copy(isPlaying = true, singleDuaN = null)
-                    startPositionTracker()
-                } catch (_: Exception) {}
-            }
+        val mc = controller ?: return
+        if (mc.hasLoaded(dayId) && mc.isActive()) {
+            mc.pause()
+            return
+        }
+        AudioService.singleDua.value = null
+        if (mc.hasLoaded(dayId) && mc.playbackState != Player.STATE_ENDED) {
+            mc.play()
         } else {
-            val ready = _contentState.value as? ContentState.Ready
-            val firstItem = ready?.content?.days?.find { it.id == dayId }?.items?.firstOrNull()
-            val initialDuaN = firstItem?.n ?: 1
-            val initialSeekMs = ((firstItem?.audio_start ?: 0.0) * 1000).toInt()
-            stopAndReleasePlayer()
-            _audioState.value = AudioPlaybackState(dayId = dayId, activeDuaN = initialDuaN, singleDuaN = null, isBuffering = true, currentPositionMs = initialSeekMs)
-            try {
-                val player = MediaPlayer()
-                mediaPlayer = player
-                player.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .build()
-                )
-                val url = "https://audio.munajaat.app/islah_slow/$dayId.mp3"
-                player.setDataSource(url)
-                player.setOnPreparedListener { p ->
-                    if (mediaPlayer == p) {
-                        try {
-                            if (initialSeekMs > 0) {
-                                p.seekTo(initialSeekMs)
-                            }
-                            p.start()
-                            _audioState.value = AudioPlaybackState(
-                                dayId = dayId,
-                                activeDuaN = initialDuaN,
-                                singleDuaN = null,
-                                isPlaying = true,
-                                isBuffering = false,
-                                currentPositionMs = initialSeekMs,
-                                durationMs = p.duration
-                            )
-                            startPositionTracker()
-                        } catch (_: Exception) {
-                            _audioState.value = AudioPlaybackState()
-                        }
-                    }
-                }
-                player.setOnCompletionListener {
-                    _audioState.value = AudioPlaybackState(dayId = dayId, isPlaying = false, currentPositionMs = 0, durationMs = player.duration)
-                }
-                player.setOnErrorListener { _, _, _ ->
-                    _audioState.value = AudioPlaybackState()
-                    true
-                }
-                player.prepareAsync()
-            } catch (e: Exception) {
-                _audioState.value = AudioPlaybackState()
-            }
+            mc.start(dayId, dayOf(dayId)?.items?.firstOrNull()?.let(DuaTimeline::startMs) ?: 0L)
         }
-    }
-
-    private fun startPositionTracker() {
-        trackerJob?.cancel()
-        trackerJob = viewModelScope.launch {
-            while (true) {
-                delay(400)
-                val mp = mediaPlayer
-                val current = _audioState.value
-                if (mp != null && current.isPlaying && current.dayId != null) {
-                    try {
-                        val pos = mp.currentPosition
-                        val dur = mp.duration
-
-                        // Check single dua mode: stop when this individual dua finishes
-                        if (current.singleDuaN != null) {
-                            val ready = _contentState.value as? ContentState.Ready
-                            val day = ready?.content?.days?.find { it.id == current.dayId }
-                            val singleItem = day?.items?.find { it.n == current.singleDuaN }
-                            val endMs = if (singleItem != null && singleItem.audio_end > 0.0) {
-                                (singleItem.audio_end * 1000).toInt()
-                            } else 0
-                            if (endMs > 0 && pos >= (endMs - 150)) {
-                                try { mp.pause() } catch (_: Exception) {}
-                                _audioState.value = current.copy(
-                                    isPlaying = false,
-                                    singleDuaN = null,
-                                    currentPositionMs = endMs
-                                )
-                                break
-                            }
-                        }
-
-                        val activeN = findActiveDua(current.dayId, pos) ?: current.activeDuaN
-                        _audioState.value = current.copy(
-                            currentPositionMs = pos,
-                            durationMs = if (dur > 0) dur else current.durationMs,
-                            activeDuaN = activeN
-                        )
-                    } catch (_: Exception) {
-                        break
-                    }
-                } else {
-                    break
-                }
-            }
-        }
-    }
-
-    private fun stopAndReleasePlayer() {
-        trackerJob?.cancel()
-        trackerJob = null
-        try {
-            mediaPlayer?.stop()
-            mediaPlayer?.release()
-        } catch (_: Exception) {}
-        mediaPlayer = null
     }
 
     override fun onCleared() {
         super.onCleared()
-        stopAndReleasePlayer()
+        MediaController.releaseFuture(controllerFuture)
+        controller = null
     }
 }

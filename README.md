@@ -10,7 +10,7 @@
 - 🕌 Arabic set in the beautiful **Digital Khatt IndoPak** typeface (classic 13-line mushaf style)
 - 🔍 Full-text search across all three languages
 - 🔖 Bookmarks, adjustable font sizes and line spacing, light & dark themes
-- 🔊 Complete audio recitation (Qari, Islah-ul-Muslimeen) across all 7 days with synchronized playback
+- 🔊 Complete audio recitation (Islah-ul-Muslmeen, YouTube) across all 7 days with synchronized playback
 - 📴 Works fully offline once installed (PWA)
 - 🚫 No ads, no accounts, no tracking, no cost — forever
 
@@ -30,6 +30,6 @@ Deploy by serving this folder from any static host.
 - **Code & English translation**: MIT — see [LICENSE](LICENSE)
 - **Arabic text & Urdu translation**: Public domain (compiled by Mawlana Ashraf Ali Thanawi, d. 1943)
 - **Fonts**: SIL Open Font License 1.1 — Digital Khatt IndoPak © 2024–2025 Amine Anane / Tarteel Inc., Amiri, Noto Nastaliq Urdu
-- **Audio recitation**: Qari (Islah-ul-Muslimeen) — slow, meditative recitation (islahulmuslimeen.org) distributed for free non-commercial public benefit
+- **Audio recitation**: [Islah-ul-Muslmeen](https://www.youtube.com/@islah-ul-muslmeen) (YouTube) — slow recitation. Thursday dua 4 comes from the channel's faster recitation. The recording is not covered by this project's MIT licence
 
 This site is proudly powered by [Netlify](https://www.netlify.com).

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'munajaat-maqbool-v60';
+const CACHE_VERSION = 'munajaat-maqbool-v61';
 const PRECACHE = [
   './',
   'index.html',

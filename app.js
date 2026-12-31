@@ -343,7 +343,7 @@
     audioPlayer.isPlaying = true;
 
     var startTime = (startItem && startItem.audio_start != null) ? startItem.audio_start : 0;
-    var a = new Audio('https://audio.munajaat.app/islah_slow/' + day.id + '.mp3');
+    var a = new Audio('https://audio.munajaat.app/islah_slow_v2/' + day.id + '.mp3');
     audioPlayer.audio = a;
 
     var seekDone = false;
@@ -867,7 +867,7 @@
     var audio = el('div', 'card credits');
     audio.appendChild(el('div', 'about-heading', 'AUDIO RECITATION'));
     var audioRows = [
-      ['Reciter', 'Qari (Islah-ul-Muslimeen) — Slow & Meditative Munajaat-e-Maqbool recitation'],
+      ['Reciter', 'Islah-ul-Muslmeen (YouTube) — slow recitation of Munajaat-e-Maqbool. Thursday dua 4 comes from the channel\'s faster recitation.'],
       ['Coverage', 'Complete weekly compilation (all 195 Qur\'anic and Prophetic Hadith supplications)'],
       ['Streaming', 'Fast edge delivery via Cloudflare R2 (audio.munajaat.app)']
     ];

@@ -1,5 +1,10 @@
 package org.munajaat.maqbool.ui.reader
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,12 +36,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import org.munajaat.maqbool.AppViewModel
 import org.munajaat.maqbool.ui.common.ContentStateView
 
@@ -59,6 +69,7 @@ fun ReaderScreen(
         val prefs by viewModel.prefs.collectAsState()
         val audioState by viewModel.audioState.collectAsState()
         val listState = rememberLazyListState()
+        val askForNotifications = rememberNotificationRequest()
 
         LaunchedEffect(dayId, initialItem) {
             val index = (initialItem - 1).coerceIn(0, day.items.lastIndex)
@@ -111,7 +122,10 @@ fun ReaderScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             IconButton(
-                                onClick = { viewModel.toggleAudio(day.id) },
+                                onClick = {
+                                    askForNotifications()
+                                    viewModel.toggleAudio(day.id)
+                                },
                                 modifier = Modifier.size(44.dp)
                             ) {
                                 if (isBuffering) {
@@ -201,10 +215,33 @@ fun ReaderScreen(
                         onToggleBookmark = { viewModel.toggleBookmark(day.id, item.n) },
                         isActive = isItemActive,
                         isPlaying = isItemPlaying,
-                        onPlayToggle = { viewModel.playDua(day.id, item.n, item.audio_start) }
+                        onPlayToggle = {
+                            askForNotifications()
+                            viewModel.playDua(day.id, item.n, item.audio_start)
+                        }
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Asks once per visit to the reader, on Android 13 and newer, to show the
+ * playback controls as a notification. Playing works whatever the answer.
+ */
+@Composable
+private fun rememberNotificationRequest(): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    var asked by rememberSaveable { mutableStateOf(false) }
+    return {
+        if (!asked && Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            asked = true
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

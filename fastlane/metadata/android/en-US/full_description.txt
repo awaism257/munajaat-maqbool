@@ -11,7 +11,7 @@ Features:
 - Adjustable Arabic, Urdu and English text sizes
 - Dark mode with a calm, reading-friendly design
 - Designed for offline reading: all text, translations, footnotes and search work entirely offline
-- Optional audio recitation: stream slow, meditative recitation (islahulmuslimeen.org) on demand from audio.munajaat.app
+- Optional audio recitation: stream slow, meditative recitation (Islah-ul-Muslmeen, YouTube) on demand from audio.munajaat.app
 
 The app is free and open source (MIT licence). It contains no ads, no analytics, no accounts and no tracking of any kind. It is built as a non-commercial project; an optional Ko-fi link towards hosting and development costs is available on the project page.
 
