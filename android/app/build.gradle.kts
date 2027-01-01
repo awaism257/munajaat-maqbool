@@ -28,8 +28,8 @@ android {
         applicationId = "org.munajaat.maqbool"
         minSdk = 24
         targetSdk = 37
-        versionCode = 30
-        versionName = "1.4.0"
+        versionCode = 31
+        versionName = "1.4.1"
     }
 
     signingConfigs {

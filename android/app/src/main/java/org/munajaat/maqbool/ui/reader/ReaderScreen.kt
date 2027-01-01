@@ -28,6 +28,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -37,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +62,22 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onNavigateDay: (String) -> Unit
 ) {
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (initialItem - 1).coerceAtLeast(0)
+    )
+    val askForNotifications = rememberNotificationRequest()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val audioError by viewModel.audioError.collectAsState()
+
+    LaunchedEffect(audioError) {
+        val message = audioError ?: return@LaunchedEffect
+        try {
+            snackbarHostState.showSnackbar(message)
+        } finally {
+            viewModel.clearAudioError()
+        }
+    }
+
     ContentStateView(viewModel = viewModel) { content ->
         val dayIndex = content.days.indexOfFirst { it.id == dayId }
         if (dayIndex < 0) {
@@ -68,16 +87,10 @@ fun ReaderScreen(
         val day = content.days[dayIndex]
         val prefs by viewModel.prefs.collectAsState()
         val audioState by viewModel.audioState.collectAsState()
-        val listState = rememberLazyListState()
-        val askForNotifications = rememberNotificationRequest()
-
-        LaunchedEffect(dayId, initialItem) {
-            val index = (initialItem - 1).coerceIn(0, day.items.lastIndex)
-            listState.scrollToItem(index)
-        }
 
         Scaffold(
         containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),

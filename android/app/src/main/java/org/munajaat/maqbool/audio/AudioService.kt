@@ -9,6 +9,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -73,6 +74,10 @@ class AudioService : MediaSessionService() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) singleDua.value = null
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                singleDua.value = null
             }
         })
         session = MediaSession.Builder(this, DuaPlayer(exoPlayer))

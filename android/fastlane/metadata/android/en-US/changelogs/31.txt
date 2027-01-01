@@ -1,0 +1,1 @@
+v1.4.1: Fixed Arabic search so queries without vowel marks match all supplications. Preserved reading scroll position across light/dark theme changes and background restarts. Added an error message when playing audio without an internet connection.

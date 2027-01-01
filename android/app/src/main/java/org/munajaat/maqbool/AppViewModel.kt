@@ -6,6 +6,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -76,57 +77,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Normalize Arabic/Urdu text for forgiving search matching: strips harakat
-     * (diacritics), tatweel, and unifies letter variants (أإآ→ا, ة→ه, ى→ي,
-     * Urdu ی→ي, ک→ك, ہ/ھ→ه). The stored/displayed text is never modified —
-     * this runs in memory only, on both the query and the content.
-     */
-    private fun normalizeArabicUrdu(s: String): String {
-        val b = StringBuilder(s.length)
-        for (ch in s) {
-            when (ch) {
-                in '؋'..'ؚ', in 'ۖ'..'ۭ', 'ٰ', 'ـ' -> Unit // strip harakat, quranic marks, tatweel
-                'أ', 'إ', 'آ', 'ٱ' -> b.append('ا')
-                'ة' -> b.append('ه')
-                'ى' -> b.append('ي')
-                'ی', 'ے' -> b.append('ي')
-                'ک' -> b.append('ك')
-                'ہ', 'ھ', 'ۃ' -> b.append('ه')
-                'ؤ' -> b.append('و')
-                'ئ' -> b.append('ي')
-                else -> b.append(ch)
-            }
-        }
-        return b.toString()
-    }
-
     fun search(query: String): List<SearchResult> {
-        val q = query.trim()
-        if (q.isEmpty()) return emptyList()
         val content = (_contentState.value as? ContentState.Ready)?.content ?: return emptyList()
-        val qLower = q.lowercase()
-        val qNorm = normalizeArabicUrdu(q)
-        return buildList {
-            for (day in content.days) {
-                for (item in day.items) {
-                    if (item.english.lowercase().contains(qLower) ||
-                        normalizeArabicUrdu(item.arabic).contains(qNorm) ||
-                        normalizeArabicUrdu(item.urdu).contains(qNorm)
-                    ) {
-                        add(
-                            SearchResult(
-                                dayId = day.id,
-                                dayTitle = day.title,
-                                itemN = item.n,
-                                arabic = item.arabic,
-                                english = item.english
-                            )
-                        )
-                    }
-                }
-            }
-        }
+        return searchContent(content, query)
     }
 
     fun isBookmarked(dayId: String, itemN: Int): Boolean =
@@ -172,6 +125,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _audioState = MutableStateFlow(AudioPlaybackState())
     val audioState: StateFlow<AudioPlaybackState> = _audioState
 
+    private val _audioError = MutableStateFlow<String?>(null)
+    val audioError: StateFlow<String?> = _audioError
+
+    fun clearAudioError() { _audioError.value = null }
+
     private val _openRequest = MutableStateFlow<Pair<String, Int>?>(null)
     /** Day and dua to open, after a tap on the media notification. */
     val openRequest: StateFlow<Pair<String, Int>?> = _openRequest
@@ -190,6 +148,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             controller = mc
             mc.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) = refreshAudioState()
+                override fun onPlayerError(error: PlaybackException) {
+                    _audioError.value = audioErrorMessage(error.errorCode)
+                    refreshAudioState()
+                }
             })
             refreshAudioState()
         }, ContextCompat.getMainExecutor(application))
@@ -220,6 +182,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             currentPositionMs = position.toInt(),
             durationMs = mc.duration.coerceAtLeast(0L).toInt()
         )
+        if (mc.isPlaying) _audioError.value = null
         if (!mc.isPlaying) {
             trackerJob?.cancel()
         } else if (trackerJob?.isActive != true) {
@@ -252,6 +215,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Plays one dua and stops at its end, or pauses it. */
     fun playDua(dayId: String, itemN: Int, audioStart: Double) {
         val mc = controller ?: return
+        _audioError.value = null
         val startMs = (audioStart * 1000).toLong()
         val isCurrent = mc.hasLoaded(dayId) && _audioState.value.activeDuaN == itemN
         if (isCurrent && mc.isActive()) {
@@ -267,6 +231,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Plays the whole day, or pauses it. */
     fun toggleAudio(dayId: String) {
         val mc = controller ?: return
+        _audioError.value = null
         if (mc.hasLoaded(dayId) && mc.isActive()) {
             mc.pause()
             return
@@ -283,5 +248,72 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         MediaController.releaseFuture(controllerFuture)
         controller = null
+    }
+
+    companion object {
+        /**
+         * Normalise Arabic/Urdu text for forgiving search matching: strips harakat
+         * (diacritics), Quranic marks, tatweel, and unifies letter variants
+         * (أإآٱ→ا, ةہھۃ→ه, ىیئے→ي, ک→ك, ؤ→و). The stored/displayed text is never
+         * modified — this runs in memory only, on both the query and the content.
+         */
+        internal fun normalizeArabicUrdu(s: String): String {
+            val b = StringBuilder(s.length)
+            for (ch in s) {
+                when (ch) {
+                    in '\u064B'..'\u065F',
+                    in '\u0610'..'\u061A',
+                    in '\u06D6'..'\u06ED',
+                    '\u0670',
+                    '\u0640' -> Unit // strip harakat, quranic marks, superscript alef, tatweel
+                    'أ', 'إ', 'آ', 'ٱ' -> b.append('ا')
+                    'ة' -> b.append('ه')
+                    'ى' -> b.append('ي')
+                    'ی', 'ے' -> b.append('ي')
+                    'ک' -> b.append('ك')
+                    'ہ', 'ھ', 'ۃ' -> b.append('ه')
+                    'ؤ' -> b.append('و')
+                    'ئ' -> b.append('ي')
+                    else -> b.append(ch)
+                }
+            }
+            return b.toString()
+        }
+
+        internal fun searchContent(content: Content, query: String): List<SearchResult> {
+            val q = query.trim()
+            if (q.isEmpty()) return emptyList()
+            val qLower = q.lowercase()
+            val qNorm = normalizeArabicUrdu(q)
+            return buildList {
+                for (day in content.days) {
+                    for (item in day.items) {
+                        if (item.english.lowercase().contains(qLower) ||
+                            normalizeArabicUrdu(item.arabic).contains(qNorm) ||
+                            normalizeArabicUrdu(item.urdu).contains(qNorm)
+                        ) {
+                            add(
+                                SearchResult(
+                                    dayId = day.id,
+                                    dayTitle = day.title,
+                                    itemN = item.n,
+                                    arabic = item.arabic,
+                                    english = item.english
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        internal fun audioErrorMessage(errorCode: Int): String = when (errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED ->
+                "Unable to play audio. Check your internet connection."
+            else ->
+                "Unable to play audio right now."
+        }
     }
 }
